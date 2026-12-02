@@ -152,7 +152,7 @@ class InvoiceLine(metaclass=PoolMeta):
         table = tables['invoice_line']
         invoice = tables['invoice']
         payment = tables['payment']
-        for sub_lines in grouped_slice(lines):
+        for sub_lines in grouped_slice(lines, count=1000):
             ids2line = dict((l.id, l) for l in sub_lines)
             query = table.join(invoice, type_='LEFT',
                 condition=(invoice.id == table.invoice)
