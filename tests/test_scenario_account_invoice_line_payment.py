@@ -2,6 +2,7 @@ import unittest
 from decimal import Decimal
 
 from proteus import Model, Wizard
+from trytond.exceptions import UserError
 from trytond.modules.account.tests.tools import (create_chart,
                                                  create_fiscalyear, create_tax,
                                                  get_accounts)
@@ -143,13 +144,45 @@ class Test(unittest.TestCase):
         group.move_line = customer_move
         group.save()
 
-        # Create a payment for the first line
+        # A payment shared by two invoices must only reduce each invoice
+        # by its own allocation, including tax. Reopening restores both.
+        other = Invoice(party=customer, payment_term=payment_term)
+        line = other.lines.new()
+        line.party = customer
+        line.product = product
+        line.quantity = 5
+        line.unit_price = Decimal('40.0')
+        other.click('post')
+        other.reload()
         payment = group.payments.new()
         payment.amount = Decimal(440)
+        for line in (first_line, other.lines[0]):
+            allocation = payment.allocations.new()
+            allocation.line = line
+        group.save()
+        payment, = group.payments
+        payment.click('done')
+        invoice.reload()
+        other.reload()
+        self.assertEqual(invoice.amount_to_pay, Decimal('440.00'))
+        self.assertEqual(other.state, 'paid')
+        payment.click('draft')
+        invoice.reload()
+        other.reload()
+        self.assertEqual(invoice.amount_to_pay, Decimal('660.00'))
+        self.assertEqual(other.amount_to_pay, Decimal('220.00'))
+
+        # The legacy single-line setter replaces both allocations.
+        group.reload()
+        payment, = group.payments
         payment.line = second_line
         group.save()
         payment, = group.payments
         payment.click('done')
+        group.reload()
+        self.assertEqual(group.state, 'draft')
+        group.click('confirm')
+        group.click('finish')
         group.reload()
         self.assertEqual(group.state, 'done')
         second_line.reload()
@@ -194,7 +227,10 @@ class Test(unittest.TestCase):
         first_line.reload()
         self.assertEqual(first_line.payment_amount, Decimal('100.00'))
         second_payment.line = first_line
-        second_payment.click('done')
+        second_payment.save()
+        group.reload()
+        group.click('confirm')
+        group.click('finish')
         group.reload()
         self.assertEqual(group.state, 'done')
 
@@ -240,7 +276,6 @@ class Test(unittest.TestCase):
         ])
 
         # Create a payment group for reconciling with write-off
-        Sequence = Model.get('ir.sequence')
         group = Group()
         group.reference = '3'
         group.party = customer
@@ -248,9 +283,11 @@ class Test(unittest.TestCase):
         group.move_line = customer_move
         first_payment = group.payments.new()
         first_payment.amount = Decimal(200)
-        first_payment.line = first_line
         group.click('confirm')
-        first_payment, = group.payments
+        with self.assertRaises(UserError):
+            group.click('finish')
+        group.reload()
+        self.assertEqual(group.state, 'confirmed')
         journal_writeoff = Journal(name='Write-Off', type='write-off')
         journal_writeoff.save()
         WriteOff = Model.get('account.move.reconcile.write_off')
@@ -260,12 +297,79 @@ class Test(unittest.TestCase):
         writeoff_method.credit_account = revenue
         writeoff_method.debit_account = expense
         writeoff_method.save()
+        # An overpayment posts a gain to the credit account.
+        smaller = Invoice(party=customer, payment_term=payment_term)
+        line = smaller.lines.new()
+        line.party = customer
+        line.product = product
+        line.quantity = 4
+        line.unit_price = Decimal(40)
+        smaller.click('post')
+        smaller.reload()
+        first_payment, = group.payments
+        first_payment.line = smaller.lines[0]
+        first_payment.save()
+        review = group.click('finish')
+        self.assertEqual(review.form.difference, Decimal(-24))
+        review.form.writeoff = writeoff_method
+        review.execute('apply')
+        group.reload()
+        self.assertEqual(sum(l.credit for l in group.difference_move.lines
+                if l.account == revenue), Decimal(24))
+        smaller.reload()
+        self.assertEqual(smaller.state, 'paid')
+        first_payment, = group.payments
+        first_payment.click('draft')
+        smaller.reload()
+        self.assertEqual(smaller.amount_to_pay, Decimal(176))
+
+        # The group wizard must count the shared invoice line only once.
+        group.reload()
+        group.click('draft')
+        first_payment, = group.payments
+        first_payment.amount = Decimal(120)
+        first_payment.line = first_line
+        second_payment = group.payments.new()
+        second_payment.amount = Decimal(80)
+        second_payment.line = first_line
+        group.click('confirm')
+        review = group.click('finish')
+        self.assertEqual(review.form.paid, Decimal(200))
+        self.assertEqual(review.form.billed, Decimal(220))
+        self.assertEqual(review.form.difference, Decimal(20))
+        review.execute('end')
+        group.reload()
+        self.assertEqual(group.state, 'confirmed')
+        self.assertTrue(all(p.state == 'draft' for p in group.payments))
+        review = group.click('finish')
+        review.form.writeoff = writeoff_method
+        review.execute('apply')
+        group.reload()
+        self.assertEqual(group.state, 'done')
+        self.assertTrue(all(p.state == 'done' for p in group.payments))
+        self.assertEqual(group.difference_move.state, 'posted')
+        self.assertEqual(sum(l.debit for l in group.difference_move.lines
+                if l.account == expense), Decimal(20))
+        invoice.reload()
+        self.assertEqual(invoice.state, 'paid')
+
+        # Reopening reverses the group adjustment, not the other payment.
+        first_payment, second_payment = group.payments
+        first_payment.click('draft')
+        group.reload()
+        self.assertEqual(group.state, 'confirmed')
+        self.assertFalse(group.difference_move)
+        invoice.reload()
+        self.assertEqual(invoice.amount_to_pay, Decimal(140))
         writeoff = Wizard('account.invoice.line.payment.write-off',
                           [first_payment])
         self.assertEqual(writeoff.form.amount, Decimal('20.00'))
         writeoff.form.writeoff = writeoff_method
         writeoff.form.description = 'Write off'
         writeoff.execute('create_')
+        group.reload()
+        self.assertEqual(group.state, 'confirmed')
+        group.click('finish')
         group.reload()
         self.assertEqual(group.state, 'done')
 

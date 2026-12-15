@@ -245,6 +245,60 @@
             <field name="action" ref="act_payment_party"/>
         </record>
 
+        <record model="ir.ui.view" id="allocation_view_list">
+            <field name="model">account.invoice.line.payment.allocation</field>
+            <field name="type">tree</field>
+            <field name="name">allocation_list</field>
+        </record>
+        <record model="ir.rule.group" id="allocation_rule_group">
+            <field name="name">Payment allocations</field>
+            <field name="model">account.invoice.line.payment.allocation</field>
+            <field name="global_p" eval="True"/>
+        </record>
+        <record model="ir.rule" id="allocation_rule">
+            <field name="domain" eval="[('payment.company', 'in', Eval('companies', []))]" pyson="1"/>
+            <field name="rule_group" ref="allocation_rule_group"/>
+        </record>
+        <record model="ir.ui.view" id="add_lines_view_form">
+            <field name="model">account.invoice.line.payment.add.start</field>
+            <field name="type">form</field>
+            <field name="name">add_lines_form</field>
+        </record>
+        <record model="ir.action.wizard" id="wizard_add_lines">
+            <field name="name">Add Invoice Lines</field>
+            <field name="wiz_name">account.invoice.line.payment.add</field>
+            <field name="model">account.invoice.line.payment.group</field>
+        </record>
+        <record model="ir.action-res.group" id="add_lines_group">
+            <field name="action" ref="wizard_add_lines"/>
+            <field name="group" ref="group_account_invoice_line_payment"/>
+        </record>
+        <record model="ir.model.button" id="group_add_lines_button">
+            <field name="name">add_lines</field>
+            <field name="string">Add Invoice Lines</field>
+            <field name="model">account.invoice.line.payment.group</field>
+        </record>
+
+        <record model="ir.ui.view" id="finish_review_view_form">
+            <field name="model">account.invoice.line.payment.group.finish.review</field>
+            <field name="type">form</field>
+            <field name="name">finish_review_form</field>
+        </record>
+        <record model="ir.action.wizard" id="wizard_finish">
+            <field name="name">Finish Payment Group</field>
+            <field name="wiz_name">account.invoice.line.payment.group.finish</field>
+            <field name="model">account.invoice.line.payment.group</field>
+        </record>
+        <record model="ir.action-res.group" id="finish_group">
+            <field name="action" ref="wizard_finish"/>
+            <field name="group" ref="group_account_invoice_line_payment"/>
+        </record>
+        <record model="ir.model.button" id="group_finish_button">
+            <field name="name">finish</field>
+            <field name="string">Finish</field>
+            <field name="model">account.invoice.line.payment.group</field>
+        </record>
+
         <!-- Menus -->
         <menuitem action="act_payment_group"
             id="menu_invoice_line_payment_group"

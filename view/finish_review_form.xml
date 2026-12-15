@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<form col="2">
+    <label name="paid"/>
+    <field name="paid"/>
+    <label name="billed"/>
+    <field name="billed"/>
+    <label name="difference"/>
+    <field name="difference"/>
+    <label name="writeoff"/>
+    <field name="writeoff"/>
+    <label name="date"/>
+    <field name="date"/>
+    <label name="description"/>
+    <field name="description"/>
+</form>

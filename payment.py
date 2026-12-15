@@ -1,5 +1,6 @@
 # The COPYRIGHT file at the top level of this repository contains the full
 # copyright notices and license terms.
+from collections import defaultdict
 from io import StringIO
 import csv
 import datetime
@@ -36,7 +37,7 @@ class Move(metaclass=PoolMeta):
     @classmethod
     def _get_origin(cls):
         return super(Move, cls)._get_origin() + [
-            'account.invoice.line.payment']
+            'account.invoice.line.payment', 'account.invoice.line.payment.group']
 
 
 class Group(Workflow, ModelSQL, ModelView):
@@ -70,6 +71,9 @@ class Group(Workflow, ModelSQL, ModelView):
                 )
             ],
         states=_STATES, ondelete='RESTRICT')
+    difference_move = fields.Many2One('account.move', 'Difference Move',
+        readonly=True, ondelete='RESTRICT',
+        states={'invisible': ~Bool(Eval('difference_move'))})
     move_line_amount = fields.Function(Monetary('Move Line Amount',
             currency='currency', digits='currency'),
         'on_change_with_move_line_amount', searcher='search_move_line_amount')
@@ -97,9 +101,17 @@ class Group(Workflow, ModelSQL, ModelView):
                     'invisible': Eval('state') != 'draft',
                     'icon': 'tryton-forward',
                     },
+                'finish': {
+                    'invisible': Eval('state') != 'confirmed',
+                    'icon': 'tryton-ok',
+                    },
                 'search_lines': {
                     'invisible': Eval('state') == 'done',
                     'icon': 'tryton-find',
+                    },
+                'add_lines': {
+                    'invisible': Eval('state') != 'draft',
+                    'icon': 'tryton-add',
                     },
                 'import_payments': {
                     'invisible': Eval('state') != 'draft',
@@ -179,13 +191,16 @@ class Group(Workflow, ModelSQL, ModelView):
         else:
             default = default.copy()
         default.setdefault('move_line')
+        default.setdefault('difference_move')
         default.setdefault('payments')
         return super(Group, cls).copy(groups, default=default)
 
-    def is_done(self):
-        if all(p.state == 'done' for p in self.payments):
-            return True
-        return False
+    def check_amount(self):
+        total = sum(p.amount for p in self.payments)
+        if not self.payments or total != self.move_line_amount:
+            raise UserError(gettext('account_invoice_line_payment.invalid_amounts',
+                    amount=total, payment=self.rec_name,
+                    move_line_amount=self.move_line_amount))
 
     @classmethod
     @ModelView.button
@@ -198,35 +213,42 @@ class Group(Workflow, ModelSQL, ModelView):
     @Workflow.transition('confirmed')
     def confirm(cls, groups):
         for group in groups:
-            payments_amount = sum([x.amount for x in group.payments])
-            if payments_amount != group.move_line_amount:
-                raise UserError(gettext('account_invoice_line_payment.invalid_amounts',
-                    amount=payments_amount,
-                    payment=group.rec_name,
-                    move_line_amount=group.move_line_amount))
+            group.check_amount()
 
     @classmethod
-    @ModelView.button
-    @Workflow.transition('done')
-    def done(cls, groups):
+    @ModelView.button_action('account_invoice_line_payment.wizard_finish')
+    def finish(cls, groups):
         pass
 
     @classmethod
-    def process(cls, groups):
-        done = []
-        confirm = []
+    @Workflow.transition('done')
+    def done(cls, groups):
+        Payment = Pool().get('account.invoice.line.payment')
         for group in groups:
-            if group.is_done():
-                if group.state != 'done':
-                    done.append(group)
-            if group.state != 'confirmed':
-                payments_amount = sum([x.amount for x in group.payments])
-                if payments_amount == group.move_line_amount:
-                    confirm.append(group)
-        if confirm:
-            cls.confirm(confirm)
-        if done:
-            cls.done(done)
+            group.check_amount()
+            drafts = [p for p in group.payments if p.state == 'draft']
+            if drafts:
+                Payment.done(drafts)
+            # Some payments may already have been posted individually.
+            if len(drafts) != len(group.payments):
+                Payment.process_invoices(group.payments)
+
+    @classmethod
+    @Workflow.transition('confirmed')
+    def reopen(cls, groups):
+        pool = Pool()
+        Move = pool.get('account.move')
+        Allocation = pool.get('account.invoice.line.payment.allocation')
+        Payment = pool.get('account.invoice.line.payment')
+        for group in groups:
+            if group.difference_move:
+                Move.post([group.difference_move.cancel()])
+                cls.write([group], {'difference_move': None})
+            adjustments = [a for p in group.payments
+                for a in p.allocations if a.adjustment]
+            if adjustments:
+                Allocation.write(adjustments, {'adjustment': None})
+                Payment.process_invoices(group.payments)
 
     @classmethod
     @ModelView.button
@@ -235,6 +257,11 @@ class Group(Workflow, ModelSQL, ModelView):
         Payment = pool.get('account.invoice.line.payment')
         payments = list(chain(*[g.payments for g in groups]))
         Payment.search_line(payments)
+
+    @classmethod
+    @ModelView.button_action('account_invoice_line_payment.wizard_add_lines')
+    def add_lines(cls, groups):
+        pass
 
     @classmethod
     @ModelView.button_action(
@@ -266,31 +293,12 @@ class Payment(Workflow, ModelSQL, ModelView):
     date = fields.Date('Date', required=True, states=_STATES)
     amount = Monetary('Amount', currency='currency', digits='currency',
         required=True, states=_STATES)
-    line = fields.Many2One('account.invoice.line', 'Line', ondelete='RESTRICT',
-        domain=[
-            ('type', '=', 'line'),
-            If(Eval('kind') == 'customer',
-                ('invoice.type', '=', 'out'),
-                ('invoice.type', '=', 'in'),
-                ),
-            ('party', '=', Eval('party')),
-            ('currency', '=', Eval('currency')),
-            ],
-        # This domain breaks when moving a paiment from done to draft with a
-        # paid invoice.
-        #     If(Eval('state') == 'draft',
-        #         (('payment_amount', '!=', 0),),
-        #         ()
-        #         ),
-        #     If(Eval('state') == 'draft',
-        #         [
-        #             ('invoice.state', '=', 'posted'),
-        #             ],
-        #         []),
-        states={
-            'readonly': Eval('state') != 'draft',
-            'required': Eval('state') == 'done',
-            })
+    allocations = fields.One2Many('account.invoice.line.payment.allocation',
+        'payment', 'Invoice Lines', states=_STATES)
+    # Compatibility for callers assigning one line per payment.
+    line = fields.Function(fields.Many2One('account.invoice.line', 'Line',
+            states=_STATES), 'get_line', setter='set_line',
+        searcher='search_line_field')
     description = fields.Char('Description', states=_STATES)
     group = fields.Many2One('account.invoice.line.payment.group', 'Group',
         readonly=True, required=True, ondelete='CASCADE')
@@ -324,12 +332,12 @@ class Payment(Workflow, ModelSQL, ModelView):
                     'icon': 'tryton-forward',
                     },
                 'search_line': {
-                    'invisible': Bool(Eval('line')),
+                    'invisible': Bool(Eval('allocations')),
                     'icon': 'tryton-find',
                     },
                 'create_writeoff': {
                     'invisible': (Bool(Eval('difference_move') |
-                            ~Bool(Eval('line')) | (Eval('state') == 'done'))
+                            ~Bool(Eval('allocations')) | (Eval('state') == 'done'))
                         | ~(Eval('difference'))),
                     'icon': 'tryton-ok',
                     },
@@ -361,13 +369,30 @@ class Payment(Workflow, ModelSQL, ModelView):
     def on_change_with_currency(self, name=None):
         return self.group and self.group.currency and self.group.currency.id
 
-    @fields.depends('line', '_parent_line.amount', 'amount', 'currency')
+    def get_line(self, name):
+        if len(self.allocations) == 1:
+            return self.allocations[0].line.id
+
+    @classmethod
+    def search_line_field(cls, name, clause):
+        return [('allocations.' + clause[0],) + tuple(clause[1:])]
+
+    @classmethod
+    def set_line(cls, payments, name, value):
+        Allocation = Pool().get('account.invoice.line.payment.allocation')
+        Allocation.delete([a for p in payments for a in p.allocations])
+        if value:
+            Allocation.create([dict(payment=p.id, line=value, amount=p.amount)
+                    for p in payments])
+
+    @fields.depends('allocations', 'amount', 'state')
     def on_change_with_difference(self, name=None):
-        if not self.line or not self.amount:
+        if not self.allocations or self.amount is None:
             return Decimal(0)
-        digits = self.currency and self.currency.digits or 2
-        amount = (self.line.amount + self.line.tax_amount) - self.amount
-        return amount.quantize(Decimal(str(10 ** -digits)))
+        if self.state == 'done':
+            return sum(a.billed for a in self.allocations) - self.amount
+        return sum(a.line.payment_amount for a in self.allocations
+            if a.line) - self.amount
 
     @fields.depends('group', '_parent_group.company')
     def on_change_with_company(self, name=None):
@@ -382,8 +407,8 @@ class Payment(Workflow, ModelSQL, ModelView):
     def process_invoices(cls, payments):
         pool = Pool()
         Invoice = pool.get('account.invoice')
-        invoices = list({p.line.invoice for p in payments
-            if p.line and p.line.invoice})
+        invoices = list({a.line.invoice.id for p in payments
+            for a in p.allocations if a.line.invoice})
         invoices = Invoice.browse(invoices)
         Invoice.process(invoices)
 
@@ -403,6 +428,7 @@ class Payment(Workflow, ModelSQL, ModelView):
         Move = pool.get('account.move')
         Group = pool.get('account.invoice.line.payment.group')
         groups = set([p.group for p in payments])
+        Group.reopen([g for g in groups if g.state == 'done'])
         moves = [p.difference_move for p in payments if p.difference_move]
         if moves:
             Move.draft(moves)
@@ -410,35 +436,54 @@ class Payment(Workflow, ModelSQL, ModelView):
         # Write state before processing
         cls.write(payments, {'state': 'draft'})
         cls.process_invoices(payments)
-        Group.process(list(groups))
 
     @classmethod
     @ModelView.button
     @Workflow.transition('done')
     def done(cls, payments):
         pool = Pool()
-        Group = pool.get('account.invoice.line.payment.group')
         Move = pool.get('account.move')
-        groups = set()
+        Line = pool.get('account.invoice.line')
+        Line.lock({a.line for p in payments for a in p.allocations})
         moves = []
+        allocated = defaultdict(Decimal)
         for payment in payments:
-            if not payment.line:
+            for allocation in payment.allocations:
+                allocated[allocation.line] += (
+                    allocation.amount + (allocation.adjustment or _ZERO))
+        for payment in payments:
+            if not payment.allocations:
                 raise UserError(gettext('account_invoice_line_payment.done_needs_line',
                     payment=payment.rec_name))
-            if payment.difference < Decimal(0) and not payment.difference_move:
-                raise UserError(gettext('account_invoice_line_payment.different_amount',
-                    payment=payment.rec_name,
-                    difference=payment.difference))
+            if sum(a.amount for a in payment.allocations) != payment.amount:
+                raise UserError(gettext(
+                        'account_invoice_line_payment.msg_allocation_total'))
+            for allocation in payment.allocations:
+                line = allocation.line
+                outstanding = line.payment_amount
+                if (line.invoice.state != 'posted'
+                        or line.invoice.party != payment.party
+                        or line.invoice.company != payment.company
+                        or line.invoice.currency != payment.currency
+                        or (line.invoice.type == 'out') != (
+                            payment.kind == 'customer')):
+                    raise UserError(gettext(
+                            'account_invoice_line_payment.msg_invalid_line'))
+                if (not payment.difference_move
+                        and (abs(allocated[line]) > abs(outstanding)
+                            or allocated[line] * outstanding < 0)):
+                    raise UserError(gettext(
+                            'account_invoice_line_payment.different_amount',
+                            payment=payment.rec_name,
+                            difference=outstanding - allocated[line]))
 
             if payment.difference_move:
                 moves.append(payment.difference_move)
-            groups.add(payment.group)
         if moves:
             Move.post(moves)
         # Write state before processing
         cls.write(payments, {'state': 'done'})
         cls.process_invoices(payments)
-        Group.process(list(groups))
 
     def get_difference_move(self, writeoff, date=None, description=None):
         pool = Pool()
@@ -448,7 +493,11 @@ class Payment(Workflow, ModelSQL, ModelView):
         amount = self.difference
         if date is None:
             date = self.date
-        reconcile_account = self.line.invoice.account
+        accounts = {a.line.invoice.account for a in self.allocations}
+        if len(accounts) != 1:
+            raise UserError(gettext(
+                    'account_invoice_line_payment.msg_different_accounts'))
+        reconcile_account, = accounts
         reconcile_party = self.group.party
         if amount >= 0:
             account = writeoff.debit_account
@@ -480,22 +529,22 @@ class Payment(Workflow, ModelSQL, ModelView):
 
     def _invoice_line_search_domain(self):
         return [
+            ('type', '=', 'line'),
+            ('invoice.type', '=', 'out' if self.kind == 'customer' else 'in'),
+            ('invoice.company', '=', self.company.id),
             ('invoice.party', '=', self.group.party.id),
             ('invoice.currency', '=', self.group.currency.id),
             ('invoice.state', '=', 'posted'),
             ]
 
-    def _get_invoice_line(self, skip_ids=None):
+    def _get_invoice_line(self, reserved):
         'Returns the invoice line for the current payment'
         pool = Pool()
         InvoiceLine = pool.get('account.invoice.line')
-        if skip_ids is None:
-            skip_ids = set()
         domain = self._invoice_line_search_domain()
-        domain.append(('id', 'not in', skip_ids))
         lines = []
         for line in InvoiceLine.search(domain):
-            if line.payment_amount == self.amount:
+            if line.available_amount - reserved[line] == self.amount != 0:
                 lines.append(line)
                 if len(lines) > 1:
                     break
@@ -505,14 +554,14 @@ class Payment(Workflow, ModelSQL, ModelView):
     @classmethod
     @ModelView.button
     def search_line(cls, payments):
-        skip_ids = set()
+        reserved = defaultdict(Decimal)
         to_write = []
         for payment in payments:
-            if payment.line:
+            if payment.allocations:
                 continue
-            line = payment._get_invoice_line(skip_ids=skip_ids)
+            line = payment._get_invoice_line(reserved)
             if line:
-                skip_ids.add(line.id)
+                reserved[line] += payment.amount
                 to_write.extend(([payment], {
                             'line': line.id,
                             }))
@@ -582,16 +631,18 @@ class ImportPayments(Wizard):
         pool = Pool()
         Group = pool.get('account.invoice.line.payment.group')
         group = Group(Transaction().context['active_id'])
-        dialect = csv.Sniffer().sniff(str(self.start.data[:1024]))
         try:
-            reader = csv.reader(StringIO(self.start.data.decode('utf8')),
-                dialect=dialect)
-        except UnicodeDecodeError:
+            data = self.start.data.decode('utf-8-sig')
+            dialect = csv.Sniffer().sniff(data.partition('\n')[0],
+                delimiters=',;\t|')
+            reader = csv.reader(StringIO(data), dialect=dialect)
+        except (UnicodeDecodeError, csv.Error):
             raise UserError(gettext('account_invoice_line_payment.csv_error'))
         next(reader)  # Skip header line
-        payments = []
+        payments = list(group.payments)
         for row in reader:
-            payments.append(self.get_payment(row))
+            if row:
+                payments.append(self.get_payment(row))
         group.payments = payments
         group.save()
         Group.search_lines([group])
