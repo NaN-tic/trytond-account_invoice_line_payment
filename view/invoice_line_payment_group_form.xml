@@ -14,11 +14,17 @@
     <field name="company"/>
     <label name="currency"/>
     <field name="currency"/>
+    <label name="move_line_amount"/>
+    <field name="move_line_amount"/>
+    <label name="difference_move"/>
+    <field name="difference_move"/>
     <field name="payments" colspan="4"/>
     <group id="state_buttons" colspan="4">
         <label name="state"/>
         <field name="state"/>
-        <group id="buttons" colspan="2" col="4">
+        <group id="buttons" colspan="2" col="6">
+            <button name="finish"/>
+            <button name="add_lines"/>
             <button name="confirm"/>
             <button name="draft"/>
             <button name="search_lines"/>

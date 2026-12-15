@@ -2,6 +2,122 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=utf-8\n"
 
+msgctxt "model:ir.model.button,string:group_finish_button"
+msgid "Finish"
+msgstr "Finalitza"
+
+msgctxt "model:ir.action,name:wizard_finish"
+msgid "Finish Payment Group"
+msgstr "Finalitza el grup de pagaments"
+
+msgctxt "field:account.invoice.line.payment.group,difference_move:"
+msgid "Difference Move"
+msgstr "Assentament de regularització"
+
+msgctxt "field:account.invoice.line.payment.allocation,adjustment:"
+msgid "Group Adjustment"
+msgstr "Regularització del grup"
+
+msgctxt "field:account.invoice.line.payment.group.finish.review,paid:"
+msgid "Total Paid"
+msgstr "Total pagat"
+
+msgctxt "field:account.invoice.line.payment.group.finish.review,billed:"
+msgid "Total Billed"
+msgstr "Total facturat"
+
+msgctxt "field:account.invoice.line.payment.group.finish.review,difference:"
+msgid "Difference"
+msgstr "Diferència"
+
+msgctxt "field:account.invoice.line.payment.group.finish.review,writeoff:"
+msgid "Write Off"
+msgstr "Regularització de pèrdues i guanys"
+
+msgctxt "field:account.invoice.line.payment.group.finish.review,date:"
+msgid "Date"
+msgstr "Data"
+
+msgctxt "field:account.invoice.line.payment.group.finish.review,description:"
+msgid "Description"
+msgstr "Descripció"
+
+msgctxt "wizard_button:account.invoice.line.payment.group.finish,review,apply:"
+msgid "Write Off and Finish"
+msgstr "Regularitza i finalitza"
+
+msgctxt "wizard_button:account.invoice.line.payment.group.finish,review,end:"
+msgid "Cancel"
+msgstr "Cancel·la"
+
+msgctxt "model:ir.message,text:msg_confirm"
+msgid "Confirm the payment group before finishing it."
+msgstr "Confirmeu el grup de pagaments abans de finalitzar-lo."
+
+msgctxt "model:ir.message,text:msg_changed"
+msgid "The payment group has changed. Review the differences again."
+msgstr "El grup de pagaments ha canviat. Torneu a revisar les diferències."
+
+msgctxt "field:account.invoice.line.payment,allocations:"
+msgid "Invoice Lines"
+msgstr "Línies de factura"
+
+msgctxt "field:account.invoice.line.payment.allocation,line:"
+msgid "Line"
+msgstr "Línia"
+
+msgctxt "field:account.invoice.line.payment.allocation,amount:"
+msgid "Allocated Amount"
+msgstr "Import imputat"
+
+msgctxt "field:account.invoice.line.payment.allocation,billed:"
+msgid "Billed Amount"
+msgstr "Import facturat"
+
+msgctxt "field:account.invoice.line.payment.add.start,lines:"
+msgid "Invoice Lines"
+msgstr "Línies de factura"
+
+msgctxt "field:account.invoice.line.payment.add.start,party:"
+msgid "Party"
+msgstr "Tercer"
+
+msgctxt "model:ir.action,name:wizard_add_lines"
+msgid "Add Invoice Lines"
+msgstr "Afegeix línies de factura"
+
+msgctxt "model:ir.model.button,string:group_add_lines_button"
+msgid "Add Invoice Lines"
+msgstr "Afegeix línies de factura"
+
+msgctxt "wizard_button:account.invoice.line.payment.add,start,add:"
+msgid "Add"
+msgstr "Afegeix"
+
+msgctxt "wizard_button:account.invoice.line.payment.add,start,end:"
+msgid "Cancel"
+msgstr "Cancel·la"
+
+msgctxt "model:ir.message,text:msg_allocation_total"
+msgid "The allocated amounts must add up to the payment amount."
+msgstr "La suma dels imports imputats ha de coincidir amb l'import del pagament."
+
+msgctxt "model:ir.message,text:msg_duplicate_line"
+msgid "An invoice line can only appear once per payment."
+msgstr "Una línia de factura només pot aparèixer una vegada per pagament."
+
+msgctxt "model:ir.message,text:msg_draft"
+msgid "Only draft records can be modified."
+msgstr "Només es poden modificar registres en esborrany."
+
+msgctxt "model:ir.message,text:msg_invalid_line"
+msgid "Select posted invoice lines matching the payment group."
+msgstr "Seleccioneu línies de factures comptabilitzades que corresponguin al grup de pagaments."
+
+msgctxt "model:ir.message,text:msg_different_accounts"
+msgid "All invoices must use the same account for a write-off."
+msgstr "Per cancel·lar la diferència, totes les factures han de tenir el mateix compte."
+
 msgctxt "field:account.invoice,line_payments:"
 msgid "Line Payments"
 msgstr "Pagaments de línia"
