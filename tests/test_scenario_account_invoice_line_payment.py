@@ -146,7 +146,9 @@ class Test(unittest.TestCase):
 
         # A payment shared by two invoices must only reduce each invoice
         # by its own allocation, including tax. Reopening restores both.
-        other = Invoice(party=customer, payment_term=payment_term)
+        other = Invoice(type='out')
+        other.party = customer
+        other.payment_term = payment_term
         line = other.lines.new()
         line.party = customer
         line.product = product
@@ -298,7 +300,9 @@ class Test(unittest.TestCase):
         writeoff_method.debit_account = expense
         writeoff_method.save()
         # An overpayment posts a gain to the credit account.
-        smaller = Invoice(party=customer, payment_term=payment_term)
+        smaller = Invoice(type='out')
+        smaller.party = customer
+        smaller.payment_term = payment_term
         line = smaller.lines.new()
         line.party = customer
         line.product = product
