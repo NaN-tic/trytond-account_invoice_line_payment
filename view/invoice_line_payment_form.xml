@@ -15,14 +15,13 @@
     <field name="date"/>
     <label name="description"/>
     <field name="description"/>
-    <label name="line"/>
-    <field name="line"/>
     <label name="amount"/>
     <field name="amount"/>
     <label name="company"/>
     <field name="company"/>
     <label name="difference_move"/>
     <field name="difference_move"/>
+    <field name="allocations" colspan="4" mode="tree"/>
     <group id="state_buttons" colspan="4">
         <label name="state"/>
         <field name="state"/>

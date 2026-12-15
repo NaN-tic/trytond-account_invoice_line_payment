@@ -2,8 +2,8 @@
 # copyright notices and license terms.
 from decimal import Decimal
 from sql import Cast, Literal
-from sql.aggregate import Sum
-from sql.conditionals import Coalesce
+from sql.aggregate import Count, Sum
+from sql.conditionals import Case, Coalesce
 from trytond.model import fields
 from trytond.pool import Pool, PoolMeta
 from trytond.pyson import Bool, Eval
@@ -46,10 +46,14 @@ class Invoice(metaclass=PoolMeta):
             # Only loop for invoices that have amount to pay
             if result[invoice.id]:
                 for line in invoice.lines:
-                    for payment in line.payments:
-                        if payment.state != 'done':
-                            continue
-                        result[invoice.id] -= payment.amount
+                    if any(a.payment.difference_move and a.payment.state == 'done'
+                            for a in line.allocations):
+                        result[invoice.id] -= line.amount + line.tax_amount
+                    else:
+                        result[invoice.id] -= sum(
+                            a.amount + (a.adjustment or Decimal(0))
+                            for a in line.allocations
+                            if a.payment.state == 'done')
         return result
 
     def get_reconciled(self, name):
@@ -69,8 +73,10 @@ class InvoiceLine(metaclass=PoolMeta):
     payment_amount = fields.Function(Monetary('Payment Amount',
         currency='currency', digits='currency'), 'get_payment_amount',
         searcher='search_payment_amount')
-    payments = fields.One2Many('account.invoice.line.payment', 'line',
-        'Payments', readonly=True)
+    allocations = fields.One2Many('account.invoice.line.payment.allocation',
+        'line', 'Allocations', readonly=True)
+    payments = fields.Many2Many('account.invoice.line.payment.allocation',
+        'line', 'payment', 'Payments', readonly=True)
 
     @classmethod
     def preprocess_values(cls, mode, values):
@@ -82,6 +88,12 @@ class InvoiceLine(metaclass=PoolMeta):
         invoice = Invoice(values['invoice'])
         values['party'] = invoice.party.id
         return values
+
+    @property
+    def available_amount(self):
+        # Posted payments are already deducted by payment_amount.
+        return self.payment_amount - sum(a.amount for a in self.allocations
+            if a.payment.state == 'draft')
 
     @property
     def paid(self):
@@ -111,7 +123,15 @@ class InvoiceLine(metaclass=PoolMeta):
         Tax = pool.get('account.tax')
         Invoice = pool.get('account.invoice')
         table = cls.__table__()
-        payment = Payment.__table__()
+        parent = Payment.__table__()
+        allocation = pool.get(
+            'account.invoice.line.payment.allocation').__table__()
+        payment = allocation.join(parent,
+            condition=allocation.payment == parent.id).select(
+                allocation.line, (allocation.amount
+                    + Coalesce(allocation.adjustment, 0)).as_('amount'),
+                parent.state,
+                parent.difference_move)
         line_tax = InvoiceLineTax.__table__()
         tax = Tax.__table__()
         invoice = Invoice.__table__()
@@ -125,8 +145,9 @@ class InvoiceLine(metaclass=PoolMeta):
             where=(tax.id.in_(taxes_subquery) | tax.parent.in_(taxes_subquery))
                 & (tax.type == 'percentage'))
         payment_amount = Sum(Coalesce(payment.amount, 0))
-        line_amount = amount * tax_rate
-        main_amount = line_amount - payment_amount
+        line_amount = amount * Coalesce(tax_rate, 1)
+        main_amount = Case((Count(payment.difference_move) > 0, Literal(0)),
+            else_=line_amount - payment_amount)
         return {
             'invoice_line': table,
             'payment': payment,
@@ -138,14 +159,6 @@ class InvoiceLine(metaclass=PoolMeta):
     @classmethod
     def get_payment_amount(cls, lines, name):
         amounts = {}
-#        for line in lines:
-#            amount = line.amount + line.tax_amount
-#            for payment in line.payments:
-#                amount -= payment.amount
-#            currency = line.currency
-#            if line.invoice:
-#                currency = line.invoice.currency
-#            amounts[line.id] = currency.round(amount)
         cursor = Transaction().connection.cursor()
         tables, main_amount = cls._compute_payment_amount_query()
         table = tables['invoice_line']
@@ -199,5 +212,6 @@ class InvoiceLine(metaclass=PoolMeta):
             default = {}
         else:
             default = default.copy()
+        default.setdefault('allocations', None)
         default.setdefault('payments', None)
         return super(InvoiceLine, cls).copy(lines, default=default)
