@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<form>
+    <label name="party"/>
+    <field name="party"/>
+    <field name="lines" colspan="4"/>
+</form>

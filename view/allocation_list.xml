@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<tree editable="1">
+    <field name="line"/>
+    <field name="billed" sum="1"/>
+    <field name="amount" sum="1"/>
+</tree>
