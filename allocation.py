@@ -134,7 +134,7 @@ class Allocation(ModelSQL, ModelView):
                 return
             raise UserError(gettext('account_invoice_line_payment.msg_draft'))
         payments = {r.payment for r in records}
-        if values and values.get('payment'):
+        if mode == 'write' and values and values.get('payment'):
             Payment = Pool().get('account.invoice.line.payment')
             payments.add(Payment(values['payment']))
         if any(p.state != 'draft' for p in payments):
