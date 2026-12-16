@@ -14,7 +14,6 @@ def register():
         payment.Group,
         payment.Payment,
         allocation.Allocation,
-        allocation.AddLinesStart,
         finish.FinishReview,
         invoice.Invoice,
         invoice.InvoiceLine,
@@ -22,7 +21,6 @@ def register():
         payment.CreateWriteOffMoveStart,
         module='account_invoice_line_payment', type_='model')
     Pool.register(
-        allocation.AddLines,
         finish.Finish,
         payment.ImportPayments,
         payment.CreateWriteOffMove,
