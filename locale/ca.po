@@ -74,33 +74,13 @@ msgctxt "field:account.invoice.line.payment.allocation,billed:"
 msgid "Billed Amount"
 msgstr "Import facturat"
 
-msgctxt "field:account.invoice.line.payment.add.start,lines:"
-msgid "Invoice Lines"
-msgstr "Línies de factura"
-
-msgctxt "field:account.invoice.line.payment.add.start,party:"
-msgid "Party"
-msgstr "Tercer"
-
-msgctxt "model:ir.action,name:wizard_add_lines"
-msgid "Add Invoice Lines"
-msgstr "Afegeix línies de factura"
-
-msgctxt "model:ir.model.button,string:group_add_lines_button"
-msgid "Add Invoice Lines"
-msgstr "Afegeix línies de factura"
-
-msgctxt "wizard_button:account.invoice.line.payment.add,start,add:"
-msgid "Add"
-msgstr "Afegeix"
-
-msgctxt "wizard_button:account.invoice.line.payment.add,start,end:"
-msgid "Cancel"
-msgstr "Cancel·la"
-
 msgctxt "model:ir.message,text:msg_allocation_total"
 msgid "The allocated amounts must add up to the payment amount."
 msgstr "La suma dels imports imputats ha de coincidir amb l'import del pagament."
+
+msgctxt "model:ir.message,text:msg_line_unavailable"
+msgid "The allocation exceeds the available amount on invoice line \"%(line)s\"."
+msgstr "La imputació supera l'import disponible de la línia de factura «%(line)s»."
 
 msgctxt "model:ir.message,text:msg_duplicate_line"
 msgid "An invoice line can only appear once per payment."
@@ -121,6 +101,10 @@ msgstr "Per cancel·lar la diferència, totes les factures han de tenir el matei
 msgctxt "field:account.invoice,line_payments:"
 msgid "Line Payments"
 msgstr "Pagaments de línia"
+
+msgctxt "field:account.invoice.line,available_amount:"
+msgid "Available Amount"
+msgstr "Import disponible"
 
 msgctxt "field:account.invoice.line,payment_amount:"
 msgid "Payment Amount"

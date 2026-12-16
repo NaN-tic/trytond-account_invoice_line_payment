@@ -109,10 +109,6 @@ class Group(Workflow, ModelSQL, ModelView):
                     'invisible': Eval('state') == 'done',
                     'icon': 'tryton-find',
                     },
-                'add_lines': {
-                    'invisible': Eval('state') != 'draft',
-                    'icon': 'tryton-add',
-                    },
                 'import_payments': {
                     'invisible': Eval('state') != 'draft',
                     'icon': 'tryton-launch',
@@ -257,11 +253,6 @@ class Group(Workflow, ModelSQL, ModelView):
         Payment = pool.get('account.invoice.line.payment')
         payments = list(chain(*[g.payments for g in groups]))
         Payment.search_line(payments)
-
-    @classmethod
-    @ModelView.button_action('account_invoice_line_payment.wizard_add_lines')
-    def add_lines(cls, groups):
-        pass
 
     @classmethod
     @ModelView.button_action(
