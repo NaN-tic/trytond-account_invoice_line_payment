@@ -4,6 +4,7 @@ from decimal import Decimal
 from sql import Cast, Literal
 from sql.aggregate import Count, Sum
 from sql.conditionals import Case, Coalesce
+from sql.functions import Round
 from trytond.model import fields
 from trytond.pool import Pool, PoolMeta
 from trytond.pyson import Bool, Eval
@@ -73,6 +74,8 @@ class InvoiceLine(metaclass=PoolMeta):
     payment_amount = fields.Function(Monetary('Payment Amount',
         currency='currency', digits='currency'), 'get_payment_amount',
         searcher='search_payment_amount')
+    available_amount = fields.Function(Monetary('Available Amount',
+            currency='currency', digits='currency'), 'get_available_amount')
     allocations = fields.One2Many('account.invoice.line.payment.allocation',
         'line', 'Allocations', readonly=True)
     payments = fields.Many2Many('account.invoice.line.payment.allocation',
@@ -89,11 +92,36 @@ class InvoiceLine(metaclass=PoolMeta):
         values['party'] = invoice.party.id
         return values
 
-    @property
-    def available_amount(self):
-        # Posted payments are already deducted by payment_amount.
-        return self.payment_amount - sum(a.amount for a in self.allocations
+    def get_available_amount(self, name):
+        # An overpayment does not turn an invoice line into a credit note.
+        remaining = self.payment_amount - sum(a.amount for a in self.allocations
             if a.payment.state == 'draft')
+        return remaining if remaining * self.amount > 0 else Decimal(0)
+
+    @classmethod
+    def domain_available_amount(cls, domain, tables):
+        # Restrict the calculation to the lines matching the selector.
+        table, _ = tables[None]
+        pool = Pool()
+        allocation = pool.get(
+            'account.invoice.line.payment.allocation').__table__()
+        payment = pool.get('account.invoice.line.payment').__table__()
+        done = payment.state == 'done'
+        reserved = Sum(allocation.amount + Case(
+                (done, Coalesce(allocation.adjustment, 0)), else_=Literal(0)))
+        written_off = Count(Case((done, payment.difference_move)))
+        remaining = allocation.join(payment,
+            condition=allocation.payment == payment.id).select(
+                Case((written_off > 0, Literal(0)),
+                    else_=cls._billed_amount_sql(table) - Coalesce(reserved, 0)),
+                where=allocation.line == table.id)
+        available = table.quantity * table.unit_price * remaining > 0
+        _, operator, value = domain
+        if operator == '!=' and value == 0:
+            return available
+        amount = Case((available, remaining), else_=Literal(0))
+        return fields.SQL_OPERATORS[operator](amount,
+            cls.available_amount._domain_value(operator, value))
 
     @property
     def paid(self):
@@ -116,11 +144,31 @@ class InvoiceLine(metaclass=PoolMeta):
         return sum((v.amount for v in self._get_taxes().values()), Decimal(0))
 
     @classmethod
+    def _billed_amount_sql(cls, table, rounded=True):
+        pool = Pool()
+        line_tax = pool.get('account.invoice.line-account.tax').__table__()
+        tax = pool.get('account.tax').__table__()
+        amount = Cast(Coalesce(table.quantity, 0.0) *
+            Coalesce(table.unit_price, 0.0), cls.unit_price.sql_type().base)
+        taxes_subquery = line_tax.select(line_tax.tax,
+            where=(line_tax.line == table.id))
+        tax_rate = tax.select(Literal(1) + Sum(tax.rate),
+            where=(tax.id.in_(taxes_subquery) | tax.parent.in_(taxes_subquery))
+                & (tax.type == 'percentage'))
+        billed = amount * Coalesce(tax_rate, 1)
+        if rounded:
+            invoice = pool.get('account.invoice').__table__()
+            currency = pool.get('currency.currency').__table__()
+            digits = invoice.join(currency,
+                condition=invoice.currency == currency.id).select(
+                    currency.digits, where=invoice.id == table.invoice)
+            billed = Round(billed, Coalesce(digits, 2))
+        return billed
+
+    @classmethod
     def _compute_payment_amount_query(cls):
         pool = Pool()
         Payment = pool.get('account.invoice.line.payment')
-        InvoiceLineTax = pool.get('account.invoice.line-account.tax')
-        Tax = pool.get('account.tax')
         Invoice = pool.get('account.invoice')
         table = cls.__table__()
         parent = Payment.__table__()
@@ -132,28 +180,15 @@ class InvoiceLine(metaclass=PoolMeta):
                     + Coalesce(allocation.adjustment, 0)).as_('amount'),
                 parent.state,
                 parent.difference_move)
-        line_tax = InvoiceLineTax.__table__()
-        tax = Tax.__table__()
         invoice = Invoice.__table__()
-
-        # TODO: Sum amount taxes
-        amount = Cast(Coalesce(table.quantity, 0.0) *
-            Coalesce(table.unit_price, 0.0), cls.unit_price.sql_type().base)
-        taxes_subquery = line_tax.select(line_tax.tax,
-            where=(line_tax.line == table.id))
-        tax_rate = tax.select(Literal(1) + Sum(tax.rate),
-            where=(tax.id.in_(taxes_subquery) | tax.parent.in_(taxes_subquery))
-                & (tax.type == 'percentage'))
         payment_amount = Sum(Coalesce(payment.amount, 0))
-        line_amount = amount * Coalesce(tax_rate, 1)
+        line_amount = cls._billed_amount_sql(table, rounded=False)
         main_amount = Case((Count(payment.difference_move) > 0, Literal(0)),
             else_=line_amount - payment_amount)
         return {
             'invoice_line': table,
             'payment': payment,
             'invoice': invoice,
-            'line_tax': line_tax,
-            'tax': tax,
             }, main_amount
 
     @classmethod
