@@ -15,6 +15,9 @@ this repository contains the full copyright notices and license terms. -->
       <record model="ir.message" id="msg_allocation_total">
           <field name="text">The allocated amounts must add up to the payment amount.</field>
       </record>
+      <record model="ir.message" id="msg_line_unavailable">
+          <field name="text">The allocation exceeds the available amount on invoice line "%(line)s".</field>
+      </record>
       <record model="ir.message" id="msg_duplicate_line">
           <field name="text">An invoice line can only appear once per payment.</field>
       </record>

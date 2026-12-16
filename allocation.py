@@ -10,16 +10,18 @@ from trytond.model import ModelSQL, ModelView, Unique, fields
 from trytond.pool import Pool
 from trytond.pyson import Eval, If
 from trytond.transaction import Transaction
-from trytond.wizard import Button, StateTransition, StateView, Wizard
 from trytond.modules.currency.fields import Monetary
 
 
+# A new One2Many row has a parent but the client skips the inverse field
+# when setting defaults, so its on_change_with values may still be empty.
+_PAYMENT = Eval('_parent_payment', {})
 LINE_DOMAIN = [
     ('type', '=', 'line'),
-    ('invoice.type', '=', If(Eval('kind') == 'customer', 'out', 'in')),
-    ('invoice.party', '=', Eval('party')),
-    ('invoice.currency', '=', Eval('currency')),
-    ('invoice.company', '=', Eval('company')),
+    ('invoice.type', '=', If(_PAYMENT.get('kind') == 'customer', 'out', 'in')),
+    ('invoice.party', '=', _PAYMENT.get('party', -1)),
+    ('invoice.currency', '=', _PAYMENT.get('currency', -1)),
+    ('invoice.company', '=', _PAYMENT.get('company', -1)),
     ]
 
 
@@ -29,7 +31,10 @@ class Allocation(ModelSQL, ModelView):
     payment = fields.Many2One('account.invoice.line.payment', 'Payment',
         required=True, ondelete='CASCADE')
     line = fields.Many2One('account.invoice.line', 'Line', required=True,
-        ondelete='RESTRICT', domain=LINE_DOMAIN)
+        ondelete='RESTRICT', domain=LINE_DOMAIN + [
+            ['OR', ('allocations', '=', Eval('id', -1)),
+                ('available_amount', '!=', 0)],
+            ])
     adjustment = Monetary('Group Adjustment', currency='currency',
         digits='currency', readonly=True)
     amount = Monetary('Allocated Amount', currency='currency',
@@ -125,6 +130,29 @@ class Allocation(ModelSQL, ModelView):
                 self.amount = min(pending, max(remaining, Decimal(0)))
 
     @classmethod
+    def validate_fields(cls, records, field_names):
+        super().validate_fields(records, field_names)
+        if field_names and not (field_names & {'line', 'amount', 'payment'}):
+            return
+        Line = Pool().get('account.invoice.line')
+        lines = {a.line for a in records}
+        Line.lock(lines)
+        for line in lines:
+            # A single payment may generate a gain on completion. Shared
+            # lines must respect the balance, including draft reservations.
+            if len(line.allocations) == 1:
+                continue
+            outstanding = line.payment_amount
+            drafts = [a.amount for a in line.allocations
+                if a.payment.state == 'draft']
+            if (outstanding * line.amount <= 0
+                    or any(amount * outstanding <= 0 for amount in drafts)
+                    or abs(sum(drafts)) > abs(outstanding)):
+                raise UserError(gettext(
+                        'account_invoice_line_payment.msg_line_unavailable',
+                        line=line.rec_name))
+
+    @classmethod
     def check_modification(cls, mode, records, values=None, external=False):
         super().check_modification(mode, records, values, external=external)
         if mode == 'create' and any(r.adjustment for r in records):
@@ -139,44 +167,3 @@ class Allocation(ModelSQL, ModelView):
             payments.add(Payment(values['payment']))
         if any(p.state != 'draft' for p in payments):
             raise UserError(gettext('account_invoice_line_payment.msg_draft'))
-
-
-class AddLinesStart(ModelView):
-    'Add Invoice Lines'
-    __name__ = 'account.invoice.line.payment.add.start'
-    party = fields.Many2One('party.party', 'Party', readonly=True,
-        context={'company': Eval('company', -1)})
-    currency = fields.Many2One('currency.currency', 'Currency', readonly=True)
-    company = fields.Many2One('company.company', 'Company', readonly=True)
-    kind = fields.Char('Kind', readonly=True)
-    lines = fields.Many2Many('account.invoice.line', None, None,
-        'Invoice Lines', required=True, domain=LINE_DOMAIN)
-
-
-class AddLines(Wizard):
-    'Add Invoice Lines'
-    __name__ = 'account.invoice.line.payment.add'
-    start = StateView('account.invoice.line.payment.add.start',
-        'account_invoice_line_payment.add_lines_view_form', [
-            Button('Cancel', 'end', 'tryton-cancel'),
-            Button('Add', 'add', 'tryton-ok', default=True),
-            ])
-    add = StateTransition()
-
-    def default_start(self, fields):
-        group = self.record
-        return dict(party=group.party.id, company=group.company.id,
-            currency=group.currency.id, kind=group.kind)
-
-    def transition_add(self):
-        Payment = Pool().get('account.invoice.line.payment')
-        group = self.record
-        if group.state != 'draft':
-            raise UserError(gettext('account_invoice_line_payment.msg_draft'))
-        Payment.create([{
-                    'group': group.id,
-                    'date': group.move_line.move.date,
-                    'amount': line.available_amount,
-                    'line': line.id,
-                    } for line in self.start.lines])
-        return 'end'

@@ -226,8 +226,15 @@ class Test(unittest.TestCase):
         first_payment.click('done')
         first_line.reload()
         self.assertEqual(first_line.payment_amount, Decimal('100.00'))
+        second_payment.amount = Decimal(101)
+        second_payment.line = first_line
+        with self.assertRaisesRegex(UserError, 'available amount'):
+            second_payment.save()
+        second_payment.reload()
         second_payment.line = first_line
         second_payment.save()
+        first_line.reload()
+        self.assertEqual(first_line.available_amount, Decimal(0))
         group.reload()
         group.click('confirm')
         group.click('finish')
@@ -309,6 +316,9 @@ class Test(unittest.TestCase):
         first_payment, = group.payments
         first_payment.line = smaller.lines[0]
         first_payment.save()
+        InvoiceLine = Model.get('account.invoice.line')
+        self.assertFalse(InvoiceLine.find([('invoice', '=', smaller.id),
+                    ('available_amount', '!=', 0)]))
         review = group.click('finish')
         self.assertEqual(review.form.difference, Decimal(-24))
         review.form.writeoff = writeoff_method
@@ -376,6 +386,9 @@ class Test(unittest.TestCase):
         # Check that the invoice is reconciled
         invoice.reload()
         self.assertEqual(invoice.state, 'paid')
+
+        self.assertFalse(InvoiceLine.find([('invoice', '=', invoice.id),
+                    ('available_amount', '!=', 0)]))
 
         # Upgrade party lines when create or write an invoice
         invoice = Invoice(type='out')
