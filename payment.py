@@ -565,6 +565,18 @@ class Payment(Workflow, ModelSQL, ModelView):
     def create_writeoff(cls, payments):
         pass
 
+    def get_rec_name(self, name):
+        parts = []
+        if self.description:
+            parts.append(self.description)
+        if self.date is not None:
+            parts.append(str(self.date))
+        return ' — '.join(parts) or super().get_rec_name(name)
+
+    @classmethod
+    def search_rec_name(cls, name, clause):
+        return [('description', *clause[1:])]
+
 
 class ImportPaymentsStart(ModelView):
     'Import Payments Start'
