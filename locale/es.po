@@ -336,11 +336,6 @@ msgctxt "model:ir.action.act_window.domain,name:act_payment_party_domain_all"
 msgid "All"
 msgstr "Todo"
 
-msgctxt ""
-"model:ir.action.act_window.domain,name:act_payment_party_domain_draft"
-msgid "Draft"
-msgstr "Borrador"
-
 msgctxt "model:ir.message,text:csv_error"
 msgid "Error loading file. Please, make sure the file is in a valid CSV format."
 msgstr ""
@@ -385,19 +380,9 @@ msgid "Done"
 msgstr "Realizado"
 
 msgctxt ""
-"model:ir.model.button,string:account_invoice_line_payment_draft_button"
-msgid "Draft"
-msgstr "Borrador"
-
-msgctxt ""
 "model:ir.model.button,string:account_invoice_line_payment_group_confirm_button"
 msgid "Confirm"
 msgstr "Confirmar"
-
-msgctxt ""
-"model:ir.model.button,string:account_invoice_line_payment_group_draft_button"
-msgid "Draft"
-msgstr "Borrador"
 
 msgctxt ""
 "model:ir.model.button,string:account_invoice_line_payment_group_import_payments_button"
@@ -486,3 +471,86 @@ msgstr "Crear"
 msgctxt "wizard_button:account.invoice.line.payment.write-off,start,end:"
 msgid "Cancel"
 msgstr "Cancelar"
+
+msgctxt "field:account.invoice.line,allocations:"
+msgid "Allocations"
+msgstr "Asignaciones"
+
+msgctxt "field:account.invoice.line.payment,currency:"
+msgid "Currency"
+msgstr "Moneda"
+
+msgctxt "field:account.invoice.line.payment.allocation,company:"
+msgid "Company"
+msgstr "Empresa"
+
+msgctxt "field:account.invoice.line.payment.allocation,currency:"
+msgid "Currency"
+msgstr "Moneda"
+
+msgctxt "field:account.invoice.line.payment.allocation,kind:"
+msgid "Kind"
+msgstr "Tipo"
+
+msgctxt "field:account.invoice.line.payment.allocation,party:"
+msgid "Party"
+msgstr "Terceros"
+
+msgctxt "field:account.invoice.line.payment.allocation,payment:"
+msgid "Payment"
+msgstr "Pago"
+
+msgctxt "field:account.invoice.line.payment.group.finish.review,company:"
+msgid "Company"
+msgstr "Empresa"
+
+msgctxt "field:account.invoice.line.payment.group.finish.review,currency:"
+msgid "Currency"
+msgstr "Moneda"
+
+msgctxt "field:account.invoice.line.payment.write-off.start,currency:"
+msgid "Currency"
+msgstr "Moneda"
+
+msgctxt "model:account.invoice.line.payment,string:"
+msgid "Account Invoice Line Payment"
+msgstr "Pago de línea de factura"
+
+msgctxt "model:account.invoice.line.payment.allocation,string:"
+msgid "Account Invoice Line Payment Allocation"
+msgstr "Asignación de pago a la línea de factura"
+
+msgctxt "model:account.invoice.line.payment.group,string:"
+msgid "Account Invoice Line Payment Group"
+msgstr "Grupo de pago de línea de factura"
+
+msgctxt "model:account.invoice.line.payment.group.finish.review,string:"
+msgid "Account Invoice Line Payment Group Finish Review"
+msgstr "Revisión final de la agrupación de pagos por línea de factura"
+
+msgctxt "model:account.invoice.line.payment.import.start,string:"
+msgid "Account Invoice Line Payment Import Start"
+msgstr "Inicio de la importación de pagos"
+
+msgctxt "model:account.invoice.line.payment.write-off.start,string:"
+msgid "Account Invoice Line Payment Write - Off Start"
+msgstr "Crear apunte de cancelación"
+
+msgctxt ""
+"model:ir.action.act_window.domain,name:act_payment_party_domain_draft"
+msgid "Draft"
+msgstr "Borrador"
+
+msgctxt ""
+"model:ir.model.button,string:account_invoice_line_payment_draft_button"
+msgid "Draft"
+msgstr "Borrador"
+
+msgctxt ""
+"model:ir.model.button,string:account_invoice_line_payment_group_draft_button"
+msgid "Draft"
+msgstr "Borrador"
+
+msgctxt "model:ir.rule.group,name:allocation_rule_group"
+msgid "Payment allocations"
+msgstr "Asignaciones de pagos"
